@@ -139,6 +139,22 @@ function pageHome(){
     return;
   }
   FS = DEFAULTS.map(f=>({...f,on:1}));
+  const recent = JSON.parse(localStorage.getItem("my_campaigns") || "[]");
+  const recentHtml = recent.length ? `
+    <h3>Suas campanhas recentes neste navegador</h3>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">
+      ${recent.map(c => `
+        <div style="background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div><b>${esc(c.title)}</b> <span style="font-size:0.8rem;color:var(--mu)">(código: <code>${esc(c.slug)}</code> | usuário: <code>${esc(c.user)}</code>)</span></div>
+          <div class="row">
+            <a class="btn" style="padding:5px 12px;font-size:0.82rem" href="#/a/${esc(c.slug)}">Acessar Admin</a>
+            <a class="btn sec" style="padding:5px 12px;font-size:0.82rem" href="#/c/${esc(c.slug)}" target="_blank">Ver Formulário</a>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  ` : "";
+
   app.innerHTML = `
   <div class="card">
     <h2>Criar nova campanha de cadastro</h2>
@@ -147,8 +163,8 @@ function pageHome(){
     <div class="grid">
       <div><label>Título da campanha *</label><input id="t" placeholder="Ex.: Cadastro Comunidade Vila Nova"></div>
       <div><label>Descrição (opcional)</label><input id="d" placeholder="Ex.: Preencha todos os dados com atenção"></div>
-      <div><label>Usuário do administrador *</label><input id="u" autocomplete="off" placeholder="mín. 3 caracteres"></div>
-      <div><label>Senha do administrador *</label><input id="pw" type="password" autocomplete="new-password" placeholder="mín. 6 caracteres"></div>
+      <div><label>Usuário do administrador *</label><input id="u" autocomplete="off" placeholder="mín. 3 caracteres (ex: admin)"></div>
+      <div><label>Senha do administrador *</label><input id="pw" type="password" autocomplete="new-password" placeholder="mín. 6 dígitos (ex: 123456)"></div>
     </div>
     <h3>Campos do formulário</h3>
     <p class="sub">Marque quais campos entram e quais são obrigatórios. Nome e CPF são sempre obrigatórios.</p>
@@ -163,8 +179,27 @@ function pageHome(){
     <div class="row" style="margin-top:10px"><button class="btn sec" id="af">Adicionar campo</button></div>
     <div class="row" style="margin-top:18px"><button class="btn" id="go">Criar campanha</button></div>
   </div>
-  <div class="card"><h2>Já tem uma campanha?</h2><p class="sub">Abra o link de administrador que você recebeu ao criar (termina em #/a/código).</p></div>`;
+  <div class="card">
+    <h2>Já tem uma campanha?</h2>
+    <p class="sub">Digite o código ou cole o link da sua campanha para entrar direto no painel do administrador.</p>
+    ${recentHtml}
+    <div class="grid" style="grid-template-columns: 1fr auto; align-items: end;">
+      <div>
+        <label>Código ou link da campanha</label>
+        <input id="quick_slug" placeholder="Ex: 8 caracteres (ex: a1b2c3d4) ou o link completo">
+      </div>
+      <button class="btn sec" id="btn_open_admin" style="height:42px">Entrar como Administrador</button>
+    </div>
+  </div>`;
   drawFields();
+  $("#btn_open_admin").onclick = () => {
+    let val = ($("#quick_slug").value || "").trim();
+    if(!val) return alert("Digite o código ou cole o link da campanha.");
+    // Extrai o slug se colou a URL inteira
+    const match = val.match(/#[ca]\/([a-zA-Z0-9_-]+)/) || val.match(/\/([a-zA-Z0-9_-]+)$/);
+    const slugCode = match ? match[1] : val;
+    location.hash = "#/a/" + slugCode;
+  };
   $("#af").onclick = () => {
     const t = $("#nt").value.trim(), y = $("#ny").value, o = $("#no").value.split(",").map(s=>s.trim()).filter(Boolean);
     if(!t) return alert("Informe o título do campo.");
@@ -195,6 +230,12 @@ async function createCampaign(){
   try{
     const s = await rpc("create_campaign",{p_title:$("#t").value,p_desc:$("#d").value,p_fields:fields,p_user:user,p_pass:pass});
     sessionStorage.setItem("adm:"+s, JSON.stringify({u:user.toLowerCase(),p:pass}));
+    
+    // Salva no histórico local para nunca perder o acesso
+    const hist = JSON.parse(localStorage.getItem("my_campaigns") || "[]");
+    hist.unshift({slug: s, title: $("#t").value, user: user, date: new Date().toISOString()});
+    localStorage.setItem("my_campaigns", JSON.stringify(hist.slice(0, 10)));
+
     const pub = `${base()}#/c/${s}`, adm = `${base()}#/a/${s}`;
     app.innerHTML = `<div class="card"><div class="alert ok">Campanha criada. Guarde o usuário e a senha: não há como recuperá-los.</div>
       <label>Link do formulário (envie no WhatsApp)</label><div class="link">${esc(pub)}</div>
