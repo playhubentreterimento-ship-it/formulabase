@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cadastro Comunidade - FormulaBase</title>
+<style>
+:root{--bg:#eef2f0;--sf:#fff;--tx:#17211d;--mu:#5c6b64;--bd:#cfd9d4;--pr:#0b6b4f;--pr2:#e1f1ea;--er:#b3261e;--er2:#fdeceb;--wa:#1faa59}
+@media(prefers-color-scheme:dark){:root{--bg:#121816;--sf:#1b2420;--tx:#e8efec;--mu:#98a8a0;--bd:#2e3b35;--pr:#4cc79b;--pr2:#1d3a30;--er:#ff8a80;--er2:#3b1f1d}}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx);line-height:1.5}
+header{background:var(--pr);color:#fff;padding:14px 20px}
+@media(prefers-color-scheme:dark){header{color:#0c1512}}
+header a{color:inherit;text-decoration:none;font-weight:700;font-size:1.1rem}
+main{max-width:900px;margin:20px auto;padding:0 16px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:18px;margin-bottom:16px}
+h2{font-size:1.1rem;margin:0 0 4px}
+h3{font-size:.95rem;margin:18px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--pr)}
+.sub{color:var(--mu);font-size:.88rem;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{display:block;font-size:.85rem;font-weight:600;margin-bottom:3px}
+.req{color:var(--er)}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:6px;font:inherit;background:var(--bg);color:var(--tx)}
+input[type=checkbox]{width:auto}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--pr);outline-offset:1px}
+.bad{border-color:var(--er)!important;background:var(--er2)}
+.msg{font-size:.78rem;color:var(--er);min-height:1em}
+.btn{background:var(--pr);color:#fff;border:0;padding:9px 16px;border-radius:6px;cursor:pointer;font:inherit;font-weight:600;text-decoration:none;display:inline-block}
+@media(prefers-color-scheme:dark){.btn{color:#0c1512}}
+.btn.sec{background:var(--pr2);color:var(--pr)}
+.btn.dg{background:var(--er2);color:var(--er)}
+.btn.wa{background:var(--wa);color:#fff}
+.btn:disabled{opacity:.5;cursor:wait}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.alert{padding:12px 14px;border-radius:8px;margin-bottom:14px;font-size:.9rem}
+.alert.er{background:var(--er2);color:var(--er);border:1px solid var(--er)}
+.alert.ok{background:var(--pr2);color:var(--pr);border:1px solid var(--pr)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bd)}
+th{color:var(--mu)}
+.fr{display:grid;grid-template-columns:auto 1.4fr 1fr auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd);font-size:.88rem}
+.fr small{color:var(--mu)}
+.link{background:var(--bg);border:1px dashed var(--bd);border-radius:6px;padding:8px;word-break:break-all;font-size:.85rem;margin:6px 0 10px}
+.empty{color:var(--mu);text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<header><a href="#/">Cadastro Comunidade</a></header>
+<main id="app"></main>
+
+<script>
+/* ====== CONFIGURE AQUI (Supabase > Project Settings > API) ====== */
+const SB_URL = "https://lywvmjnsmiyehyuuxiss.supabase.co";
+const SB_KEY = "sb_publishable_pFEY-wyUkAqpY6iw5ye4sg_3HH0IpUn";  // chave anon / publishable
+/* ================================================================ */
+
+const $ = s => document.querySelector(s);
+const app = $("#app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const digits = s => String(s||"").replace(/\D/g,"");
+const slug = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"") || "campo";
+const base = () => location.href.split("#")[0];
+
+async function rpc(fn, args){
+  const h = {
+    apikey: SB_KEY,
+    Authorization: "Bearer " + SB_KEY,
+    "Content-Type": "application/json"
+  };
+  let r;
+  try{ r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {method:"POST", headers:h, body:JSON.stringify(args)}); }
+  catch(e){ throw new Error("Sem conexão com o servidor. Verifique a internet e a configuração."); }
+  const j = await r.json().catch(()=>null);
+  if(!r.ok){
+    const m = (j && j.message) || "";
+    if(m.includes("AUTH")) throw new Error("Usuário ou senha incorretos.");
+    if(m.includes("REQUIRED")) throw new Error("Campo obrigatório vazio: " + m.split(":").slice(1).join(":").trim());
+    if(m.includes("CPF_INVALID")) throw new Error("CPF inválido.");
+    if(m.includes("INVALID")) throw new Error("Dados inválidos. Título e usuário precisam de 3+ caracteres e a senha de 6+.");
+    if(m.includes("NOT_FOUND")) throw new Error("Formulário não encontrado.");
+    throw new Error(m || "Erro no servidor.");
+  }
+  return j;
+}
+
+/* ---------- máscaras e validação ---------- */
+function maskCpf(v){ v = digits(v).slice(0,11);
+  return v.replace(/(\d{3})(\d)/,"$1.$2").replace(/(\d{3})(\d)/,"$1.$2").replace(/(\d{3})(\d{1,2})$/,"$1-$2"); }
+function maskTel(v){ v = digits(v).slice(0,11);
+  return v.length>10 ? v.replace(/(\d{2})(\d{5})(\d{0,4})/,"($1) $2-$3") : v.replace(/(\d{2})(\d{4})(\d{0,4})/,"($1) $2-$3").replace(/-$/,""); }
+function validCpf(c){ c = digits(c);
+  if(c.length!==11 || /^(\d)\1+$/.test(c)) return false;
+  for(let t=9;t<11;t++){ let s=0; for(let i=0;i<t;i++) s += +c[i]*(t+1-i); if(((s*10)%11)%10 !== +c[t]) return false; }
+  return true; }
+
+/* ---------- campos padrão ---------- */
+const DEFAULTS = [
+  {id:"nome",t:"Nome completo",c:"Dados pessoais",y:"text",r:1,lock:1},
+  {id:"cpf",t:"CPF",c:"Dados pessoais",y:"cpf",r:1,lock:1},
+  {id:"nasc",t:"Data de nascimento",c:"Dados pessoais",y:"date",r:1},
+  {id:"mae",t:"Nome da mãe",c:"Dados pessoais",y:"text",r:1},
+  {id:"sexo",t:"Sexo",c:"Dados pessoais",y:"select",r:0,o:["Feminino","Masculino","Outro"]},
+  {id:"rg",t:"RG",c:"Documentos",y:"text",r:1},
+  {id:"nis",t:"NIS / PIS",c:"Documentos",y:"text",r:0},
+  {id:"titulo",t:"Título de eleitor",c:"Documentos",y:"text",r:0},
+  {id:"cep",t:"CEP",c:"Endereço",y:"text",r:1},
+  {id:"rua",t:"Logradouro e número",c:"Endereço",y:"text",r:1},
+  {id:"bairro",t:"Bairro / Comunidade",c:"Endereço",y:"text",r:1},
+  {id:"cidade",t:"Cidade / UF",c:"Endereço",y:"text",r:1},
+  {id:"tel",t:"Telefone / WhatsApp",c:"Contato",y:"tel",r:1},
+  {id:"email",t:"E-mail",c:"Contato",y:"email",r:0}
+];
+
+/* ---------- roteador ---------- */
+function route(){
+  const p = location.hash.replace(/^#\/?/,"").split("/");
+  if(p[0]==="c" && p[1]) return pageForm(p[1]);
+  if(p[0]==="a" && p[1]) return pageAdmin(p[1]);
+  return pageHome();
+}
+addEventListener("hashchange", route);
+
+/* ================= HOME: criar campanha ================= */
+let FS;
+function pageHome(){
+  if(SB_URL.startsWith("COLE")) {
+    app.innerHTML = `
+    <div class="card">
+      <h2>Configuração pendente</h2>
+      <p class="sub">Para conectar o sistema ao seu banco Supabase <b>formulabase</b>:</p>
+      <ol style="font-size:0.9rem;padding-left:20px;line-height:1.8">
+        <li>Acesse o <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">painel do Supabase</a> no projeto <b>formulabase</b>.</li>
+        <li>Vá em <b>Project Settings</b> &gt; <b>API</b>.</li>
+        <li>Copie a <b>Project URL</b> e a <b>Project API Key (anon / public)</b>.</li>
+        <li>Substitua os valores de <code>SB_URL</code> e <code>SB_KEY</code> no arquivo <code>index.html</code>.</li>
+      </ol>
+    </div>`;
+    return;
+  }
+  FS = DEFAULTS.map(f=>({...f,on:1}));
+  app.innerHTML = `
+  <div class="card">
+    <h2>Criar nova campanha de cadastro</h2>
+    <p class="sub">Você recebe um link para enviar no WhatsApp e um acesso de administrador com o usuário e a senha que definir aqui.</p>
+    <div id="al"></div>
+    <div class="grid">
+      <div><label>Título da campanha *</label><input id="t" placeholder="Ex.: Cadastro Comunidade Vila Nova"></div>
+      <div><label>Descrição (opcional)</label><input id="d" placeholder="Ex.: Preencha todos os dados com atenção"></div>
+      <div><label>Usuário do administrador *</label><input id="u" autocomplete="off" placeholder="mín. 3 caracteres"></div>
+      <div><label>Senha do administrador *</label><input id="pw" type="password" autocomplete="new-password" placeholder="mín. 6 caracteres"></div>
+    </div>
+    <h3>Campos do formulário</h3>
+    <p class="sub">Marque quais campos entram e quais são obrigatórios. Nome e CPF são sempre obrigatórios.</p>
+    <div id="fl"></div>
+    <h3>Adicionar campo</h3>
+    <div class="grid">
+      <div><label>Título</label><input id="nt"></div>
+      <div><label>Categoria</label><input id="nc" list="cats" placeholder="Existente ou nova"><datalist id="cats"></datalist></div>
+      <div><label>Tipo</label><select id="ny"><option value="text">Texto</option><option value="number">Número</option><option value="date">Data</option><option value="tel">Telefone</option><option value="email">E-mail</option><option value="textarea">Texto longo</option><option value="select">Lista de opções</option></select></div>
+      <div><label>Opções (vírgula)</label><input id="no" placeholder="só para Lista"></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn sec" id="af">Adicionar campo</button></div>
+    <div class="row" style="margin-top:18px"><button class="btn" id="go">Criar campanha</button></div>
+  </div>
+  <div class="card"><h2>Já tem uma campanha?</h2><p class="sub">Abra o link de administrador que você recebeu ao criar (termina em #/a/código).</p></div>`;
+  drawFields();
+  $("#af").onclick = () => {
+    const t = $("#nt").value.trim(), y = $("#ny").value, o = $("#no").value.split(",").map(s=>s.trim()).filter(Boolean);
+    if(!t) return alert("Informe o título do campo.");
+    if(y==="select" && o.length<2) return alert("Informe ao menos duas opções.");
+    let id = slug(t), n = 2; while(FS.some(f=>f.id===id)) id = slug(t)+"_"+n++;
+    FS.push({id,t,c:$("#nc").value.trim()||"Outros",y,r:1,on:1,...(y==="select"?{o}:{})});
+    $("#nt").value = $("#no").value = ""; drawFields();
+  };
+  $("#go").onclick = createCampaign;
+}
+function drawFields(){
+  $("#cats").innerHTML = [...new Set(FS.map(f=>f.c))].map(c=>`<option value="${esc(c)}">`).join("");
+  $("#fl").innerHTML = FS.map((f,i)=>`<div class="fr">
+    <input type="checkbox" data-on="${i}" ${f.on?"checked":""} ${f.lock?"disabled":""} aria-label="Incluir ${esc(f.t)}">
+    <div>${esc(f.t)}<br><small>${esc(f.c)}</small></div>
+    <label style="margin:0;font-weight:400"><input type="checkbox" data-r="${i}" ${f.r?"checked":""} ${f.lock?"disabled":""}> Obrigatório</label>
+    ${f.lock||DEFAULTS.some(d=>d.id===f.id)?"":`<button class="btn dg" data-x="${i}">Remover</button>`}</div>`).join("");
+  document.querySelectorAll("[data-on]").forEach(e=>e.onchange=()=>FS[e.dataset.on].on=e.checked?1:0);
+  document.querySelectorAll("[data-r]").forEach(e=>e.onchange=()=>FS[e.dataset.r].r=e.checked?1:0);
+  document.querySelectorAll("[data-x]").forEach(e=>e.onclick=()=>{FS.splice(e.dataset.x,1);drawFields();});
+}
+async function createCampaign(){
+  const al = $("#al"), b = $("#go"); al.innerHTML = "";
+  const fields = FS.filter(f=>f.on).map(({on,lock,...f})=>f);
+  const user = $("#u").value.trim();
+  const pass = $("#pw").value;
+  b.disabled = true;
+  try{
+    const s = await rpc("create_campaign",{p_title:$("#t").value,p_desc:$("#d").value,p_fields:fields,p_user:user,p_pass:pass});
+    sessionStorage.setItem("adm:"+s, JSON.stringify({u:user.toLowerCase(),p:pass}));
+    const pub = `${base()}#/c/${s}`, adm = `${base()}#/a/${s}`;
+    app.innerHTML = `<div class="card"><div class="alert ok">Campanha criada. Guarde o usuário e a senha: não há como recuperá-los.</div>
+      <label>Link do formulário (envie no WhatsApp)</label><div class="link">${esc(pub)}</div>
+      <div class="row"><button class="btn wa" id="w">Compartilhar no WhatsApp</button><button class="btn sec" id="cp">Copiar link</button></div>
+      <h3>Acesso do administrador</h3><div class="link">${esc(adm)}</div>
+      <p class="sub">Usuário: <b>${esc(user)}</b></p>
+      <div class="row"><a class="btn" href="${esc(adm)}">Abrir painel do administrador</a></div></div>`;
+    $("#w").onclick = () => open("https://wa.me/?text="+encodeURIComponent(`Preencha o cadastro: ${pub}`));
+    $("#cp").onclick = () => navigator.clipboard.writeText(pub).then(()=>$("#cp").textContent="Link copiado");
+  }catch(e){ al.innerHTML = `<div class="alert er">${esc(e.message)}</div>`; b.disabled = false; window.scrollTo({top:0,behavior:"smooth"}); }
+}
+
+/* ================= FORMULÁRIO PÚBLICO ================= */
+async function pageForm(s){
+  app.innerHTML = `<div class="card sub">Carregando formulário…</div>`;
+  let C;
+  try{ C = await rpc("get_campaign",{p_slug:s}); }catch(e){ C = null; }
+  if(!C){ app.innerHTML = `<div class="card"><div class="alert er">Formulário não encontrado. Confira o link recebido.</div></div>`; return; }
+  const cats = [...new Set(C.fields.map(f=>f.c))];
+  const inp = f => {
+    const id = "f_"+f.id;
+    let el = f.y==="select" ? `<select id="${id}"><option value="">Selecione</option>${(f.o||[]).map(o=>`<option>${esc(o)}</option>`).join("")}</select>`
+      : f.y==="textarea" ? `<textarea id="${id}" rows="3"></textarea>`
+      : f.y==="cpf" ? `<input id="${id}" inputmode="numeric" maxlength="14" placeholder="000.000.000-00">`
+      : `<input id="${id}" type="${f.y}">`;
+    return `<div><label for="${id}">${esc(f.t)}${f.r?'<span class="req"> *</span>':""}</label>${el}<div class="msg" id="m_${f.id}"></div></div>`;
+  };
+  app.innerHTML = `<div class="card"><h2>${esc(C.title)}</h2><p class="sub">${esc(C.description||"")} Campos com * são obrigatórios.</p>
+    <div id="al"></div>
+    ${cats.map(c=>`<h3>${esc(c)}</h3><div class="grid">${C.fields.filter(f=>f.c===c).map(inp).join("")}</div>`).join("")}
+    <div class="row" style="margin-top:16px"><button class="btn" id="send">Enviar cadastro</button></div></div>`;
+  const cpf = $("#f_cpf"); let blocked = false;
+  cpf.oninput = () => cpf.value = maskCpf(cpf.value);
+  document.querySelectorAll('input[type="tel"]').forEach(i=>i.oninput=()=>i.value=maskTel(i.value));
+  const dupMsg = () => { cpf.classList.add("bad"); $("#m_cpf").textContent = "CPF já cadastrado."; $("#al").innerHTML = `<div class="alert er">Este CPF já consta no banco de dados desta campanha. Não é possível cadastrar novamente.</div>`; };
+  cpf.onblur = async () => {
+    cpf.classList.remove("bad"); $("#m_cpf").textContent = ""; $("#al").innerHTML = ""; blocked = false;
+    if(!cpf.value) return;
+    if(!validCpf(cpf.value)){ cpf.classList.add("bad"); $("#m_cpf").textContent = "CPF inválido."; return; }
+    try{ if(await rpc("check_cpf",{p_slug:s,p_cpf:cpf.value})){ blocked = true; dupMsg(); } }catch(e){}
+  };
+  $("#send").onclick = async () => {
+    const al = $("#al"); al.innerHTML = ""; let ok = true, first = null; const data = {};
+    C.fields.forEach(f=>{
+      const el = $("#f_"+f.id), m = $("#m_"+f.id); el.classList.remove("bad"); m.textContent = "";
+      data[f.id] = el.value.trim();
+      if(f.r && !data[f.id]){ el.classList.add("bad"); m.textContent = "Preenchimento obrigatório."; ok = false; first = first||el; }
+    });
+    if(data.cpf && !validCpf(data.cpf)){ $("#f_cpf").classList.add("bad"); $("#m_cpf").textContent = "CPF inválido."; ok = false; first = first||$("#f_cpf"); }
+    if(!ok){ al.innerHTML = `<div class="alert er">Corrija os campos destacados antes de enviar.</div>`; first && first.focus(); return; }
+    const b = $("#send"); b.disabled = true;
+    try{
+      const r = await rpc("submit_form",{p_slug:s,p_data:data});
+      if(r==="duplicate"){ dupMsg(); b.disabled = false; return; }
+      app.innerHTML = `<div class="card"><div class="alert ok">Cadastro enviado com sucesso. Obrigado, ${esc(data.nome)}.</div></div>`;
+    }catch(e){ al.innerHTML = `<div class="alert er">${esc(e.message)}</div>`; b.disabled = false; }
+  };
+}
+
+/* ================= ADMIN ================= */
+async function pageAdmin(s){
+  const saved = sessionStorage.getItem("adm:"+s);
+  if(!saved){
+    app.innerHTML = `<div class="card" style="max-width:420px;margin:auto"><h2>Acesso do administrador</h2><p class="sub">Entre com o usuário e a senha definidos ao criar a campanha.</p><div id="al"></div>
+      <label>Usuário</label><input id="u" autocomplete="username"><label style="margin-top:10px">Senha</label><input id="p" type="password" autocomplete="current-password">
+      <div class="row" style="margin-top:14px"><button class="btn" id="in">Entrar</button></div></div>`;
+    const go = async () => {
+      const cred = {u:$("#u").value.trim().toLowerCase(), p:$("#p").value};
+      try{ await rpc("admin_list",{p_slug:s,p_user:cred.u,p_pass:cred.p}); sessionStorage.setItem("adm:"+s, JSON.stringify(cred)); pageAdmin(s); }
+      catch(e){ $("#al").innerHTML = `<div class="alert er">${esc(e.message)}</div>`; }
+    };
+    $("#in").onclick = go; $("#p").onkeydown = e => e.key==="Enter" && go();
+    return;
+  }
+  const cred = JSON.parse(saved);
+  let D;
+  try{ D = await rpc("admin_list",{p_slug:s,p_user:cred.u,p_pass:cred.p}); }
+  catch(e){ sessionStorage.removeItem("adm:"+s); return pageAdmin(s); }
+  const pub = `${base()}#/c/${s}`;
+  const show = D.fields.filter(f=>["nome","cpf","tel"].includes(f.id));
+  const wText = r => `*${D.title}*\n` + D.fields.map(f=>`${f.t}: ${r.data[f.id]||"-"}`).join("\n");
+  const draw = () => {
+    const q = $("#q") ? $("#q").value.toLowerCase().trim() : "", qd = digits(q);
+    const rows = D.rows.filter(r=>!q || (r.data.nome||"").toLowerCase().includes(q) || (qd && digits(r.data.cpf).includes(qd)));
+    $("#tb").innerHTML = rows.length
+      ? `<tr>${show.map(f=>`<th>${esc(f.t)}</th>`).join("")}<th>Data</th><th></th></tr>` + rows.map(r=>`<tr>${show.map(f=>`<td>${esc(r.data[f.id])}</td>`).join("")}<td>${new Date(r.at).toLocaleDateString("pt-BR")}</td>
+        <td class="row"><button class="btn sec" data-p="${r.id}">PDF</button><button class="btn wa" data-w="${r.id}">WhatsApp</button><button class="btn dg" data-d="${r.id}">Excluir</button></td></tr>`).join("")
+      : `<tr><td class="empty">Nenhum cadastro encontrado.</td></tr>`;
+    const get = id => D.rows.find(r=>r.id===id);
+    document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>printDoc([get(b.dataset.p)],true));
+    document.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>open("https://wa.me/?text="+encodeURIComponent(wText(get(b.dataset.w)))));
+    document.querySelectorAll("[data-d]").forEach(b=>b.onclick=async()=>{
+      if(!confirm("Excluir este cadastro? O CPF ficará liberado para novo cadastro.")) return;
+      try{ await rpc("admin_delete",{p_slug:s,p_user:cred.u,p_pass:cred.p,p_id:b.dataset.d}); D.rows = D.rows.filter(r=>r.id!==b.dataset.d); $("#n").textContent = D.rows.length; draw(); }
+      catch(e){ alert(e.message); }
+    });
+  };
+  function printDoc(rows, full){
+    if(!rows.length) return alert("Nenhum cadastro para imprimir.");
+    const cats = [...new Set(D.fields.map(f=>f.c))];
+    const body = full ? rows.map(r=>`<section>${cats.map(c=>`<h3>${esc(c)}</h3><table class="k">${D.fields.filter(f=>f.c===c).map(f=>`<tr><th>${esc(f.t)}</th><td>${esc(r.data[f.id])||"—"}</td></tr>`).join("")}</table>`).join("")}</section>`).join("")
+      : `<table><tr>${show.map(f=>`<th>${esc(f.t)}</th>`).join("")}<th>Data</th></tr>${rows.map(r=>`<tr>${show.map(f=>`<td>${esc(r.data[f.id])}</td>`).join("")}<td>${new Date(r.at).toLocaleDateString("pt-BR")}</td></tr>`).join("")}</table>`;
+    const w = open("","_blank"); if(!w) return alert("Permita pop-ups para gerar o PDF.");
+    w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>${esc(D.title)}</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px}h1{font-size:16px}h3{font-size:13px;border-bottom:2px solid #0b6b4f;margin:14px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:5px 7px;text-align:left}.k th{width:32%;background:#eee}section{page-break-after:always}section:last-child{page-break-after:auto}</style></head><body><h1>${esc(D.title)}</h1>${body}<script>onload=()=>print()<\/script></body></html>`);
+    w.document.close();
+  }
+  app.innerHTML = `<div class="card"><h2>${esc(D.title)}</h2><p class="sub"><b id="n">${D.rows.length}</b> cadastro(s) recebido(s)</p>
+    <label>Link para enviar às pessoas</label><div class="link">${esc(pub)}</div>
+    <div class="row"><button class="btn wa" id="sw">Enviar link no WhatsApp</button><button class="btn sec" id="cp">Copiar link</button><button class="btn sec" id="rf">Atualizar</button><button class="btn dg" id="ex">Sair</button></div></div>
+  <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><input id="q" placeholder="Buscar por nome ou CPF" style="max-width:260px">
+    <div class="row"><button class="btn sec" id="xl">Exportar Excel</button><button class="btn sec" id="pa">PDF da lista</button><button class="btn sec" id="pf">PDF com fichas completas</button><button class="btn wa" id="wl">Lista no WhatsApp</button></div></div>
+    <div class="tw"><table id="tb"></table></div></div>`;
+  $("#q").oninput = draw; draw();
+  $("#sw").onclick = () => open("https://wa.me/?text="+encodeURIComponent(`Preencha o cadastro: ${pub}`));
+  $("#cp").onclick = () => navigator.clipboard.writeText(pub).then(()=>$("#cp").textContent="Link copiado");
+  $("#rf").onclick = () => pageAdmin(s);
+  $("#ex").onclick = () => { sessionStorage.removeItem("adm:"+s); pageAdmin(s); };
+  $("#pa").onclick = () => printDoc(D.rows,false);
+  $("#pf").onclick = () => printDoc(D.rows,true);
+  $("#wl").onclick = () => open("https://wa.me/?text="+encodeURIComponent(`*${D.title}* (${D.rows.length})\n`+D.rows.map((r,i)=>`${i+1}. ${r.data.nome} - ${r.data.cpf}`).join("\n")));
+  $("#xl").onclick = () => {
+    if(!D.rows.length) return alert("Nenhum cadastro para exportar.");
+    const h = D.fields.map(f=>`<th>${esc(f.t)}</th>`).join("")+"<th>Cadastrado em</th>";
+    const b = D.rows.map(r=>"<tr>"+D.fields.map(f=>`<td style="mso-number-format:'\\@'">${esc(r.data[f.id])}</td>`).join("")+`<td>${new Date(r.at).toLocaleString("pt-BR")}</td></tr>`).join("");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff"+`<html><head><meta charset="UTF-8"></head><body><table border="1"><tr>${h}</tr>${b}</table></body></html>`],{type:"application/vnd.ms-excel"}));
+    a.download = `${slug(D.title)}-${new Date().toISOString().slice(0,10)}.xls`; a.click();
+  };
+}
+
+route();
+</script>
+</body>
+</html>
